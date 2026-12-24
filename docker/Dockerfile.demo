@@ -1,0 +1,55 @@
+# Colmap-PCD (ICRA 2024): CPU build and headless demo on the authors' Smith Hall Outdoor data.
+#
+# The upstream docker/Dockerfile comes from the original COLMAP and clones colmap/colmap, not this repository.
+#
+# Build (from the repository root; use a higher JOBS value if you have about 2 GB of memory per job):
+#   docker build -f docker/Dockerfile.demo --build-arg JOBS=2 -t colmap-pcd-demo .
+# Get the data (180 MB for the 25-image test; add "full" for the 450 images, 1.9 GB more):
+#   bash docker/demo/fetch_data.sh <data>
+# Run the 25-image demo:
+#   docker run --rm -v <data>:/data:ro -v <out>:/out colmap-pcd-demo
+# All 450 images (about 6 hours on 3 CPUs; plain COLMAP switched off):
+#   docker run --rm -v <data>:/data:ro -v <out>:/out -e IMAGES=450_images -e MATCHER=preselect -e PLAIN=0 \
+#     -e EVAL_ARGS="--min-images 440" colmap-pcd-demo
+# The <out> folder must be writable for user id 1000 (or add: --user "$(id -u):$(id -g)").
+FROM ubuntu:22.04
+
+ENV DEBIAN_FRONTEND=noninteractive
+# README list, plus PCL, OpenCV, FLANN, LZ4 and SQLite, which CMakeLists.txt requires.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      build-essential ca-certificates cmake curl git \
+      libboost-filesystem-dev libboost-graph-dev libboost-program-options-dev \
+      libboost-system-dev libboost-test-dev \
+      libcgal-dev libeigen3-dev libflann-dev libfreeimage-dev libgflags-dev \
+      libglew-dev libgoogle-glog-dev liblz4-dev libmetis-dev libopencv-dev \
+      libpcl-dev libqt5opengl5-dev libsqlite3-dev libsuitesparse-dev qtbase5-dev \
+      python3 python3-numpy python3-scipy \
+ && rm -rf /var/lib/apt/lists/*
+
+ARG JOBS=2
+# Ceres Solver 2.1.0, the version named in the README.
+RUN curl -fsSL --retry 10 --retry-all-errors -o /opt/ceres.tar.gz \
+      http://ceres-solver.org/ceres-solver-2.1.0.tar.gz \
+ && mkdir /opt/ceres && tar -xzf /opt/ceres.tar.gz -C /opt/ceres --strip-components=1 \
+ && cmake -S /opt/ceres -B /opt/ceres/build -DCMAKE_BUILD_TYPE=Release \
+      -DBUILD_TESTING=OFF -DBUILD_EXAMPLES=OFF -DBUILD_BENCHMARKS=OFF -DUSE_CUDA=OFF \
+ && cmake --build /opt/ceres/build -j "${JOBS}" --target install \
+ && rm -rf /opt/ceres /opt/ceres.tar.gz
+
+COPY CMakeLists.txt COPYING.txt /colmap-pcd/
+COPY doc/COLMAP.desktop /colmap-pcd/doc/
+COPY cmake /colmap-pcd/cmake
+COPY lib /colmap-pcd/lib
+COPY src /colmap-pcd/src
+RUN cmake -S /colmap-pcd -B /build -DCMAKE_BUILD_TYPE=Release \
+ && cmake --build /build -j "${JOBS}" --target install \
+ && rm -rf /build
+
+COPY docker/demo /colmap-pcd/docker/demo
+RUN cmake -S /colmap-pcd/docker/demo/whole_map_ba -B /build -DCMAKE_BUILD_TYPE=Release \
+ && cmake --build /build && install /build/whole_map_ba /usr/local/bin/ && rm -rf /build
+RUN useradd -m -u 1000 demo && mkdir -p /out && chown demo /out
+USER demo
+ENV QT_QPA_PLATFORM=offscreen
+WORKDIR /colmap-pcd
+CMD ["bash", "docker/demo/run_demo.sh"]
