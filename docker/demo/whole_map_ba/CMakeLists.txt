@@ -1,0 +1,12 @@
+cmake_minimum_required(VERSION 3.10)
+project(whole_map_ba C CXX)
+set(CMAKE_CXX_STANDARD 14)
+# COLMAPConfig.cmake does not look for PCL and OpenCV, which this fork needs.
+find_package(PCL REQUIRED)
+find_package(OpenCV REQUIRED)
+find_package(LZ4 QUIET)
+find_package(COLMAP REQUIRED)
+include_directories(${COLMAP_INCLUDE_DIRS} ${PCL_INCLUDE_DIRS} ${OpenCV_INCLUDE_DIRS})
+link_directories(${COLMAP_LINK_DIRS})
+add_executable(whole_map_ba main.cc)
+target_link_libraries(whole_map_ba ${COLMAP_LIBRARIES} ${PCL_LIBRARIES} ${OpenCV_LIBS} lz4)
